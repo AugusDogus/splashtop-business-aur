@@ -1,0 +1,119 @@
+name: Update splashtop-business
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - PKGBUILD
+      - splashtop-business.install
+      - scripts/**
+      - .github/workflows/update.yml
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      force_publish:
+        description: "Build and publish even when upstream is unchanged"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency: update-splashtop-business
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install tooling
+        run: pacman -Syu --noconfirm --needed git openssh pacman-contrib github-cli
+
+      - uses: actions/checkout@v4
+
+      - name: Prepare builder
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          useradd -m builder
+          chown -R builder: "$GITHUB_WORKSPACE"
+          chmod 666 "$GITHUB_OUTPUT"
+
+      - name: Check upstream and bump
+        id: check
+        run: runuser -u builder -- env GITHUB_OUTPUT="$GITHUB_OUTPUT" scripts/update.sh
+
+      - name: Decide whether to publish
+        id: decide
+        env:
+          CHANGED: ${{ steps.check.outputs.changed }}
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE: ${{ inputs.force_publish }}
+        run: |
+          publish=false
+          if [[ $CHANGED == true || $EVENT_NAME == push || $FORCE == true ]]; then publish=true; fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "tag=v$(sed -nE 's/^pkgver=//p' PKGBUILD)-$(sed -nE 's/^pkgrel=//p' PKGBUILD)" >> "$GITHUB_OUTPUT"
+
+      - name: Install build dependencies
+        if: steps.decide.outputs.publish == 'true'
+        run: pacman -S --noconfirm --needed $(sed -nE 's/^\t(make)?depends = //p' .SRCINFO)
+
+      - name: Test build
+        if: steps.decide.outputs.publish == 'true'
+        run: runuser -u builder -- scripts/build.sh
+
+      - name: Commit bump
+        if: steps.check.outputs.changed == 'true'
+        env:
+          TAG: ${{ steps.decide.outputs.tag }}
+        run: |
+          git add PKGBUILD .SRCINFO
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "Update splashtop-business to ${TAG#v}"
+          git push origin "HEAD:$GITHUB_REF_NAME"
+
+      - name: Create GitHub release
+        if: steps.decide.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.decide.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists."
+            exit 0
+          fi
+          gh release create "$TAG" splashtop-business-*.src.tar.gz \
+            --target "$(git rev-parse HEAD)" \
+            --title "splashtop-business ${TAG#v}" \
+            --notes "Build and install:
+
+          \`\`\`
+          tar xf splashtop-business-${TAG#v}.src.tar.gz
+          cd splashtop-business
+          makepkg -si
+          \`\`\`"
+
+      - name: Install AUR SSH key
+        if: steps.decide.outputs.publish == 'true' && vars.AUR_PUBLISH == 'true'
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        # ssh reads keys from the passwd home (/root), not $HOME, inside the container.
+        run: |
+          install -d -m700 /root/.ssh
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > /root/.ssh/id_ed25519
+          chmod 600 /root/.ssh/id_ed25519
+          # Fingerprint SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4
+          echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' > /root/.ssh/known_hosts
+
+      - name: Publish to AUR
+        if: steps.decide.outputs.publish == 'true' && vars.AUR_PUBLISH == 'true'
+        env:
+          AUR_USERNAME: ${{ secrets.AUR_USERNAME }}
+          AUR_EMAIL: ${{ secrets.AUR_EMAIL }}
+          TAG: ${{ steps.decide.outputs.tag }}
+        run: 'scripts/publish-aur.sh "upgpkg: ${TAG#v}"'
