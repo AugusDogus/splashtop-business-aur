@@ -40,11 +40,14 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           useradd -m builder
           chown -R builder: "$GITHUB_WORKSPACE"
-          chmod 666 "$GITHUB_OUTPUT"
 
       - name: Check upstream and bump
         id: check
-        run: runuser -u builder -- env GITHUB_OUTPUT="$GITHUB_OUTPUT" scripts/update.sh
+        # The builder user cannot reach the runner's output file, so relay it.
+        run: |
+          runuser -u builder -- env GITHUB_OUTPUT="$PWD/.check-output" scripts/update.sh
+          cat .check-output >> "$GITHUB_OUTPUT"
+          rm .check-output
 
       - name: Decide whether to publish
         id: decide
