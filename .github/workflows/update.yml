@@ -33,7 +33,7 @@ jobs:
       - name: Install tooling
         run: pacman -Syu --noconfirm --needed git openssh pacman-contrib github-cli
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Prepare builder
         run: |
