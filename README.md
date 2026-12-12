@@ -7,7 +7,15 @@ PKGBUILD and auto-updater for the [Splashtop Business](https://www.splashtop.com
 
 ## Install
 
-From the latest [release](https://github.com/AugusDogus/splashtop-business-aur/releases/latest):
+From the [AUR](https://aur.archlinux.org/packages/splashtop-business) with your favorite AUR helper:
+
+```bash
+yay -S splashtop-business
+# or
+paru -S splashtop-business
+```
+
+Or from the latest [release](https://github.com/AugusDogus/splashtop-business-aur/releases/latest):
 
 ```bash
 tar xf splashtop-business-*.src.tar.gz
