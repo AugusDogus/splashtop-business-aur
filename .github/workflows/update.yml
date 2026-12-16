@@ -25,7 +25,7 @@ concurrency: update-splashtop-business
 jobs:
   update:
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container: ghcr.io/archlinux/archlinux:base-devel
     defaults:
       run:
         shell: bash
